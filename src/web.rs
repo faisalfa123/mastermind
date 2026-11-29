@@ -502,6 +502,14 @@ fn handle(app: &Arc<App>, mut req: Request) {
             let apps: Vec<(String, store::Installed)> = s.state.apps.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             return crate::api::integration::handle_manifest(apps);
         }
+        if url == "/api/v1/integration/events" && method == Method::Get {
+            let mut s = app.store.lock().unwrap();
+            if !crate::api::integration::verify_bridge_token(&req, &mut s) && app.session(&req).is_none() {
+                return err(401, "unauthorized");
+            }
+            let apps: Vec<(String, store::Installed)> = s.state.apps.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            return crate::api::integration::handle_events(apps);
+        }
         if url == "/api/v1/integration/control" && method == Method::Post {
             let mut s = app.store.lock().unwrap();
             if !crate::api::integration::verify_bridge_token(&req, &mut s) && app.session(&req).is_none() {

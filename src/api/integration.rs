@@ -41,19 +41,28 @@ pub fn verify_bridge_token(req: &Request, st: &mut store::Store) -> bool {
     !token_hdr.is_empty() && bool::from(token_hdr.as_bytes().ct_eq(tok.as_bytes()))
 }
 
+/// Lightweight TCP port healthcheck (300ms timeout) for local WebApps.
+pub fn check_port_health(port: u16) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300)).is_ok()
+}
+
 /// `GET /api/v1/integration/manifest` — Read-Only manifest of active GUI WebApps for Bumiayu Hall.
 pub fn handle_manifest(apps: Vec<(String, store::Installed)>) -> Resp {
     let list: Vec<Value> = apps.into_iter()
         .filter(|(id, a)| executor::validate_webapp(id, a.port).is_ok())
         .map(|(id, a)| {
             let st = executor::control_service(&id, "status").unwrap_or_else(|_| "inactive".into());
+            let running = st == "active";
+            let healthy = if running { check_port_health(a.port) } else { false };
             json!({
                 "name": id,
                 "slug": id,
                 "port": a.port,
                 "proxy_path": format!("/p/{}/", id),
                 "status": st,
-                "running": st == "active",
+                "running": running,
+                "healthy": healthy,
                 "icon": "globe"
             })
         })
@@ -62,6 +71,36 @@ pub fn handle_manifest(apps: Vec<(String, store::Installed)>) -> Resp {
         "version": env!("CARGO_PKG_VERSION"),
         "apps": list
     }))
+}
+
+/// `GET /api/v1/integration/events` — SSE snapshot for Bumiayu Hall real-time status.
+pub fn handle_events(apps: Vec<(String, store::Installed)>) -> Resp {
+    let list: Vec<Value> = apps.into_iter()
+        .filter(|(id, a)| executor::validate_webapp(id, a.port).is_ok())
+        .map(|(id, a)| {
+            let st = executor::control_service(&id, "status").unwrap_or_else(|_| "inactive".into());
+            let running = st == "active";
+            json!({
+                "slug": id,
+                "port": a.port,
+                "status": st,
+                "running": running,
+                "healthy": if running { check_port_health(a.port) } else { false }
+            })
+        })
+        .collect();
+    let payload = format!("event: manifest\ndata: {}\n\n", json!({ "apps": list }));
+    Response::new(
+        StatusCode(200),
+        vec![
+            hdr("Content-Type", "text/event-stream"),
+            hdr("Cache-Control", "no-cache"),
+            hdr("Access-Control-Allow-Origin", "*"),
+        ],
+        Cursor::new(payload.into_bytes()),
+        None,
+        None,
+    )
 }
 
 /// `POST /api/v1/integration/control` — Execution-Only (`start|stop|restart`) via `executor.rs`.

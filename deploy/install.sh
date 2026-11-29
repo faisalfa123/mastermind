@@ -107,9 +107,95 @@ tui_yesno() {
 }
 
 # ------------------------------------------------------------------------------
-# Quick Update Check jika Mastermind sudah terpasang
+# Deteksi & Clean Upgrade dari Mastermind v1.0.0
 # ------------------------------------------------------------------------------
 TARGET_BIN="$INSTALL_DIR/mastermind"
+IS_V1=0
+if [ -f "$CONFIG_DIR/batasan.toml" ] || [ -f "$DATA_DIR/batasan.toml" ]; then
+    IS_V1=1
+elif [ -x "$TARGET_BIN" ]; then
+    VER_OUT=$("$TARGET_BIN" --version 2>/dev/null || "$TARGET_BIN" 2>/dev/null | head -n1 || true)
+    case "$VER_OUT" in
+        *1.0.0*|*1.0.*) IS_V1=1 ;;
+    esac
+fi
+
+if [ "$IS_V1" -eq 1 ]; then
+    printf "\n${YELLOW}⚠ Mastermind v1.0.0 terdeteksi pada sistem ini!${NC}\n"
+    printf "Pilih tindakan:\n"
+    printf "  1) Pertahankan v1.0.0 (keluar tanpa mengubah apa pun)\n"
+    printf "  2) Clean Upgrade ke v2.0.2 (hapus semua service & data v1, backup config ke /tmp)\n"
+    printf "${BOLD}Pilihan [1/2]: ${NC}"
+    v1_choice=""
+    tui_read_line v1_choice
+    case "${v1_choice:-1}" in
+        2)
+            BACKUP_DIR="/tmp/mastermind-v1-backup-$(date +%Y%m%d%H%M%S)"
+            msg_info "Membackup konfigurasi v1 ke $BACKUP_DIR..."
+            mkdir -p "$BACKUP_DIR"
+            cp -a "$CONFIG_DIR" "$BACKUP_DIR/" 2>/dev/null || true
+            msg_info "Menghentikan & menghapus service v1..."
+            for svc in "$SYSTEMD_DIR"/mastermind*.service; do
+                [ -e "$svc" ] || continue
+                sname=$(basename "$svc")
+                systemctl stop "$sname" 2>/dev/null || true
+                systemctl disable "$sname" 2>/dev/null || true
+                rm -f "$svc"
+            done
+            systemctl daemon-reload
+            msg_info "Membersihkan data v1 ($DATA_DIR, $LOCKED_DIR, $CONFIG_DIR)..."
+            rm -rf "${DATA_DIR:?}/"* "${LOCKED_DIR:?}/"* "${CONFIG_DIR:?}/"* 2>/dev/null || true
+            rm -f "$TARGET_BIN"
+            msg_ok "Clean up v1.0.0 selesai! Melanjutkan instalasi v2.0.2..."
+            ;;
+        *)
+            msg_info "Mempertahankan Mastermind v1.0.0. Keluar."
+            exit 0
+            ;;
+    esac
+fi
+
+# ------------------------------------------------------------------------------
+# Deteksi & Opsi Instalasi Web Server (Caddy / Nginx)
+# ------------------------------------------------------------------------------
+detect_or_install_webserver() {
+    if systemctl is-active --quiet nginx 2>/dev/null; then
+        msg_ok "Web server Nginx terdeteksi aktif."
+        return 0
+    elif systemctl is-active --quiet caddy 2>/dev/null; then
+        msg_ok "Web server Caddy terdeteksi aktif."
+        return 0
+    fi
+
+    printf "\n${YELLOW}⚠ Tidak ada web server (Nginx/Caddy) yang sedang berjalan.${NC}\n"
+    printf "Pilih web server untuk reverse proxy (/p/<slug>/):\n"
+    printf "  1) Caddy   (+ Auto-HTTPS, config simpel | - Binary lebih besar)\n"
+    printf "  2) Nginx   (+ Sangat ringan di STB/ARM64 | - Config SSL manual)\n"
+    printf "  3) Lewati  (Jalankan Mastermind standalone di port 8443)\n"
+    printf "${BOLD}Pilihan [1/2/3] (default 1): ${NC}"
+    ws_choice=""
+    tui_read_line ws_choice
+    case "${ws_choice:-1}" in
+        1)
+            msg_info "Menginstall Caddy..."
+            apt-get update -qq && apt-get install -y -qq caddy || msg_warn "Gagal install Caddy, lanjutkan standalone."
+            systemctl enable --now caddy 2>/dev/null || true
+            ;;
+        2)
+            msg_info "Menginstall Nginx..."
+            apt-get update -qq && apt-get install -y -qq nginx || msg_warn "Gagal install Nginx, lanjutkan standalone."
+            systemctl enable --now nginx 2>/dev/null || true
+            ;;
+        *)
+            msg_info "Melewati instalasi web server (mode standalone)."
+            ;;
+    esac
+}
+detect_or_install_webserver
+
+# ------------------------------------------------------------------------------
+# Quick Update Check jika Mastermind sudah terpasang
+# ------------------------------------------------------------------------------
 if [ "$DO_UPDATE_ONLY" -eq 1 ] || { [ -f "$TARGET_BIN" ] && [ -f "$CONFIG_DIR/mastermind.toml" ]; }; then
     do_quick_update=0
     if [ "$DO_UPDATE_ONLY" -eq 0 ]; then
