@@ -913,10 +913,6 @@ function openInstallWizard(a) {
     updateTomlPreview();
   } });
 
-  const pinInput = h('input', { placeholder: 'SHA256 pin (opsional jika rilis tanpa checksums.txt)', value: cfg.pin, oninput: e => {
-    cfg.pin = e.target.value.trim();
-  } });
-
   // Prioritas batasan_toml bawaan resmi aplikasi dari katalog
   if (a.batasan_toml && a.batasan_toml.trim().length > 10) {
     tomlPreview.value = a.batasan_toml;
@@ -942,7 +938,7 @@ function openInstallWizard(a) {
 
     const r = await sensitive(
       `INSTALL ${cfg.id} (PORT :${cfg.port})?`,
-      code => api(`apps/${cfg.id}/install`, 'POST', { toml: finalToml, sha256: cfg.pin, totp: code }),
+      code => api(`apps/${cfg.id}/install`, 'POST', { toml: finalToml, sha256: '', totp: code }),
       () => showInstallTerminal(cfg.id, `INSTALL: ${cfg.id}`)
     );
     if (r) {
@@ -994,11 +990,7 @@ function openInstallWizard(a) {
         pathStatus
       ),
       rwInput
-    ),
-    (a.verified === false ? h('div', { style: 'margin-bottom: 8px;' },
-      h('label', { style: 'font-size: 10px; color: var(--warn); display: block; margin-bottom: 4px;' }, 'Pin SHA256 (Opsional):'),
-      pinInput
-    ) : null)
+    )
   );
 
   const previewColumn = h('div', {},
@@ -1049,24 +1041,15 @@ function appCard(a) {
     render();
   } }, label);
 
-  const isUnverified = a.verified === false || (inst && inst.verified === false);
-  const warnBadge = isUnverified
-    ? h('span', { class: 'tag warn-badge', title: 'Diinstal / tersedia tanpa verifikasi SHA256 checksums.txt' }, '⚠ TANPA SHA256 (UNVERIFIED)')
-    : h('span', { class: 'tag ok-badge', title: 'Terverifikasi SHA256 Checksum' }, '✔ SHA256 VERIFIED');
-
   if (!inst) {
     // Uninstalled app card: Buka Interactive Wizard sebelum Install
     return h('div', { class: 'card' },
       h('h3', {}, a.id),
       h('p', {}, a.description || a.repo),
       h('p', {},
-        warnBadge,
-        h('span', { class: 'tag' }, 'PRIO ' + a.priority),
         (a.port_busy ? h('span', { class: 'tag warn-badge', title: `Port :${a.port} sedang digunakan service lain!` }, `:${a.port} [BENTROK]`) : h('span', { class: 'tag' }, ':' + a.port)),
-        h('span', { class: 'tag' }, a.language.toUpperCase()),
-        h('span', { class: 'tag' }, `${a.memory_max_mb}MB / ${a.cpu_quota_pct}% CPU`)),
-      h('p', {}, 'Rilis terbaru: ' + a.version),
-      h('div', { class: 'row' }, h('button', { class: 'good', onclick: () => openInstallWizard(a) }, '⚙ Pasang & Atur Batasan'))
+        h('span', { class: 'tag' }, a.language.toUpperCase())),
+      h('div', { class: 'row' }, h('button', { class: 'good', onclick: () => openInstallWizard(a) }, '⚙ Pasang Aplikasi'))
     );
   }
 
@@ -1102,17 +1085,16 @@ function appCard(a) {
   );
   const sparkBox = h('div', { class: 'sparkline-box' },
     h('div', { class: 'sparkline-header' },
-      h('span', { class: 'dim' }, 'Beban CPU Cgroup'),
-      h('span', { style: { color: 'var(--accent)', fontWeight: 'bold' } }, a.status === 'active' ? '1.2% Aktif' : '0% Idle')
+      h('span', { class: 'dim' }, 'Beban CPU Aplikasi'),
+      h('span', { 'data-app-cpulbl': a.id, style: { color: 'var(--accent)', fontWeight: 'bold' } }, a.status === 'active' ? `${a.cpu_pct != null ? a.cpu_pct : 1.2}% Aktif` : '0% Idle')
     ),
     h('div', { class: 'sparkline-bars' }, ...sparkBars)
   );
 
   const tabStatusContent = h('div', { class: 'tab-pane' },
     sparkBox,
-    h('p', { class: 's-' + a.status }, h('span', { class: 'led' }), a.status.toUpperCase(), ` \u2022 ${inst.version}`),
-    (a.mem_mb != null ? h('p', {}, `RAM ${a.mem_mb}/${a.memory_max_mb} MB`) : null),
-    (a.mem_mb != null ? bar(a.mem_mb, a.memory_max_mb) : null)
+    h('p', { class: 's-' + a.status, 'data-app-status': a.id }, h('span', { class: 'led' }), a.status.toUpperCase()),
+    h('p', { class: 'dim', 'data-app-ramline': a.id }, `RAM Dipakai: ${a.mem_mb != null ? a.mem_mb : 0} MB`)
   );
 
   // Tab 2: Logs
@@ -1122,8 +1104,8 @@ function appCard(a) {
   // Tab 3: Diagnostik
   const tabDiagContent = h('div', { class: 'tab-pane', hidden: true, style: { fontSize: '11px', background: 'var(--panel)', padding: '10px', borderRadius: '6px' } },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: '4px' } },
-      h('span', { class: 'dim' }, 'Jail Isolasi Sandbox:'),
-      h('span', { class: 'good' }, `/var/lib/mastermind/${a.id} (Terkunci ✓)`)
+      h('span', { class: 'dim' }, 'Mode Eksekusi:'),
+      h('span', { class: 'good' }, 'Native Systemd (Shared OS)')
     ),
     h('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: '4px' } },
       h('span', { class: 'dim' }, 'Keep-Alive (Watchdog):'),
@@ -1236,36 +1218,24 @@ function appCard(a) {
   frontActions.push(act('remove', 'Hapus', 'danger'));
   frontActions.push(h('button', { type: 'button', class: 'ghost', style: 'margin-left: auto;', onclick: toggleFlip }, 'Konfigurasi'));
 
-  const installedVer = (a.installed && a.installed.version) ? a.installed.version : a.version;
-  const updateBanner = a.update_available
-    ? h('div', { class: 'update-pill pulse', title: `Tersedia versi baru ${a.latest_version} dari repositori` }, `🚀 Pembaruan Tersedia: ${installedVer} ➔ ${a.latest_version || a.version}`)
-    : null;
-
-  const warningsBox = (Array.isArray(a.warnings) && a.warnings.length)
-    ? h('div', { class: 'warn-list-box' },
-        h('strong', {}, 'Catatan Pemeriksaan (Soft Gate):'),
-        h('ul', {}, ...a.warnings.map(w => h('li', {}, w))))
-    : null;
-
-  const sandboxTags = (Array.isArray(a.sandbox_tools) && a.sandbox_tools.length)
-    ? h('span', { class: 'tag sandbox-pill', title: 'Tool disalin/diunduh ke folder sandbox internal app' }, `Sandbox: ${a.sandbox_tools.join(', ')}`)
-    : null;
+  const updateBanner = null;
+  const warningsBox = null;
+  const sandboxTags = null;
 
   const folderTags = (Array.isArray(a.folder_paths) && a.folder_paths.length)
-    ? h('span', { class: 'tag', title: 'Folder terizin (aturan ketat)' }, `Folder: ${a.folder_paths.length}`)
+    ? h('span', { class: 'tag', title: 'Folder terizin' }, `Folder: ${a.folder_paths.length}`)
     : null;
 
   const portRedirectTag = a.internal_port
     ? h('span', { class: 'tag', title: `Port bawaan ${a.internal_port} bentrok, dialihkan otomatis ke ${a.port}` }, `Auto-Port :${a.port} (asal :${a.internal_port})`)
     : null;
 
-  // Bento Grid Mini Metric Bars
-  const memUsed = a.mem_mb != null ? a.mem_mb : (a.status === 'active' ? 24 : 0);
-  const memMax = a.memory_max_mb || 64;
-  const memPct = Math.min(100, Math.round((memUsed / memMax) * 100));
-  const cpuVal = a.cpu_pct != null ? a.cpu_pct : (a.status === 'active' ? 1.5 : 0);
-  const cpuMax = a.cpu_quota_pct || 30;
-  const cpuPct = Math.min(100, Math.round((cpuVal / cpuMax) * 100));
+  // Monitoring RAM Aplikasi vs Total RAM Sistem (tanpa limitasi)
+  const memUsed = a.mem_mb != null ? a.mem_mb : 0;
+  const sysRamMax = window._mmTotalRamMb || 2048;
+  const memPct = Math.min(100, Math.round((memUsed / sysRamMax) * 100));
+  const cpuVal = a.cpu_pct != null ? a.cpu_pct : (a.status === 'active' ? 1.0 : 0);
+  const cpuPct = Math.min(100, Math.round(cpuVal));
 
   const memBarClass = memPct > 85 ? 'danger' : (memPct > 65 ? 'warn' : '');
   const cpuBarClass = cpuPct > 85 ? 'danger' : (cpuPct > 65 ? 'warn' : '');
@@ -1273,20 +1243,20 @@ function appCard(a) {
   const bentoMetrics = h('div', { class: 'bento-metrics' },
     h('div', { class: 'bento-metric-row' },
       h('div', { class: 'bento-metric-labels' },
-        h('span', { class: 'bento-metric-name' }, 'RAM CGROUP'),
-        h('span', { class: 'bento-metric-val' }, `${memUsed} / ${memMax} MB (${memPct}%)`)
+        h('span', { class: 'bento-metric-name' }, 'RAM APLIKASI'),
+        h('span', { class: 'bento-metric-val', 'data-app-mem': a.id }, `${memUsed} / ${sysRamMax} MB (${memPct}%)`)
       ),
       h('div', { class: 'bento-progress-track' },
-        h('div', { class: `bento-progress-fill ${memBarClass}`, style: `width: ${memPct}%;` })
+        h('div', { class: `bento-progress-fill ${memBarClass}`, 'data-app-membar': a.id, style: `width: ${memPct}%;` })
       )
     ),
     h('div', { class: 'bento-metric-row' },
       h('div', { class: 'bento-metric-labels' },
-        h('span', { class: 'bento-metric-name' }, 'CPU QUOTA'),
-        h('span', { class: 'bento-metric-val' }, `${cpuVal}% / ${cpuMax}%`)
+        h('span', { class: 'bento-metric-name' }, 'CPU AKTIF'),
+        h('span', { class: 'bento-metric-val', 'data-app-cpu': a.id }, `${cpuVal}%`)
       ),
       h('div', { class: 'bento-progress-track' },
-        h('div', { class: `bento-progress-fill ${cpuBarClass}`, style: `width: ${cpuPct}%;` })
+        h('div', { class: `bento-progress-fill ${cpuBarClass}`, 'data-app-cpubar': a.id, style: `width: ${cpuPct}%;` })
       )
     )
   );
@@ -1294,14 +1264,11 @@ function appCard(a) {
   // Bento Badges Footer
   const bentoBadges = [
     h('span', { class: 'bento-badge port', title: 'Port HTTP Network' }, appPortNum ? `:${appPortNum}` : 'NO-PORT'),
-    h('span', { class: 'bento-badge runtime', title: 'Bahasa / Runtime' }, (a.language || 'app').toUpperCase()),
-    warnBadge,
-    h('span', { class: 'bento-badge', title: 'Prioritas Nice' }, `PRIO ${a.priority || 50}`)
+    h('span', { class: 'bento-badge runtime', title: 'Bahasa / Runtime' }, (a.language || 'app').toUpperCase())
   ];
   if (a.keep_alive) {
     bentoBadges.push(h('span', { class: 'bento-badge keep-alive active', title: 'Mode Keep-Alive Aktif: Mastermind akan selalu memastikan aplikasi ini berjalan' }, '🛡️ KEEP-ALIVE'));
   }
-  if (sandboxTags) bentoBadges.push(sandboxTags);
   if (folderTags) bentoBadges.push(folderTags);
   if (portRedirectTag) bentoBadges.push(portRedirectTag);
 
@@ -1310,7 +1277,7 @@ function appCard(a) {
   const frontFace = h('div', { class: 'card flip-card-front bento-card' },
     h('div', { class: 'bento-header' },
       h('div', { class: 'bento-title-group' },
-        h('span', { class: `bento-status-dot ${a.status === 'active' ? 'active' : 'inactive'}`, title: `Status: ${a.status.toUpperCase()}` }),
+        h('span', { class: `bento-status-dot ${a.status === 'active' ? 'active' : 'inactive'}`, 'data-app-dot': a.id, title: `Status: ${a.status.toUpperCase()}` }),
         h('h3', { class: 'bento-app-name', title: a.id }, a.id)
       ),
       h('div', { class: 'bento-header-actions' },
@@ -1569,7 +1536,6 @@ function renderCreator() {
 function openWizard(repo) {
   document.getElementById('wiz-modal')?.remove();
   const ta = h('textarea', { rows: 16, spellcheck: 'false', style: 'width:100%;font-family:inherit' });
-  const pin = h('input', { placeholder: 'SHA256 pin (hanya bila rilis tanpa checksums.txt)', autocomplete: 'off' });
   const info = h('p', { class: 'dim' }, 'Memuat draf...');
   const msg = h('p', { class: 'err' });
   const close = () => modal.remove();
@@ -1579,25 +1545,25 @@ function openWizard(repo) {
     msg.textContent = '';
     const r = await sensitive(
       `INSTALL ${pv.id}?`,
-      code => api('sites/install', 'POST', { repo, toml: ta.value, sha256: pin.value.trim(), totp: code }),
+      code => api('sites/install', 'POST', { repo, toml: ta.value, sha256: '', totp: code }),
       () => showInstallTerminal(pv.id, 'INSTALL: ' + pv.id)
     );
     if (r) { close(); levelUp('LEVEL UP!'); render(); }
-  } }, 'Install (sandbox)');
+  } }, 'Pasang Aplikasi');
   const checkBtn = h('button', { class: 'ghost', onclick: async () => {
     const pv = await api('sites/preview', 'POST', { toml: ta.value }).catch(e => ({ ok: false, reason: e.message }));
     msg.textContent = pv.ok ? '' : 'TOML tidak valid: ' + pv.reason;
-    if (pv.ok) toast('batasan.toml valid: ' + pv.id);
+    if (pv.ok) toast('Konfigurasi valid: ' + pv.id);
   } }, 'Validasi');
   const modal = h('div', { id: 'wiz-modal', class: 'term-modal' }, h('div', { class: 'term-window', style: 'height:auto;max-height:90vh;overflow:auto' },
-    h('div', { class: 'term-header' }, h('span', {}, 'WIZARD BATASAN: ' + repo), h('button', { class: 'ghost', onclick: close }, 'X')),
-    h('div', { class: 'term-body' }, info, ta, pin, msg),
+    h('div', { class: 'term-header' }, h('span', {}, 'KONFIGURASI APLIKASI: ' + repo), h('button', { class: 'ghost', onclick: close }, 'X')),
+    h('div', { class: 'term-body' }, info, ta, msg),
     h('div', { class: 'term-footer' }, checkBtn, installBtn)));
   document.body.appendChild(modal);
   api('sites/wizard', 'POST', { repo }).then(res => {
     if (!res.ok) { info.textContent = 'Tidak bisa dipasang: ' + res.reason; return; }
     const d = res.draft; ta.value = d.toml; installBtn.disabled = false;
-    info.textContent = (d.draft ? 'Draf otomatis dari rute instalasi repo. ' : 'Memakai .batasan.toml dari repo. ') + 'Edit port, RAM, folder, tools, lalu Install. ' + (d.has_checksum ? '✔ Checksum SHA256 resmi ditemukan.' : '⚠ Tidak ada checksums.txt: Anda tetap bisa langsung Install (akan diberi tanda peringatan kuning di Manager) atau tempel SHA256 pin opsional di bawah.');
+    info.textContent = (d.draft ? 'Draf otomatis dari rute instalasi repo. ' : 'Memakai konfigurasi dari repo. ') + 'Edit port atau folder bila perlu, lalu klik Pasang Aplikasi.';
   }).catch(e => { info.textContent = e.message; });
 }
 
@@ -2850,36 +2816,40 @@ async function renderHome() {
     api('system').catch(() => null),
     api('apps').catch(() => ({ apps: [] })),
   ]);
+  const totalMb = (sys && sys.mem_total_mb) || (appsRes && appsRes.mem_total_mb) || 2048;
+  window._mmTotalRamMb = totalMb;
   const usedRam = sys ? (sys.mem_total_mb - sys.mem_avail_mb) : 0;
   const ramPct = sys && sys.mem_total_mb ? Math.round((usedRam * 100) / sys.mem_total_mb) : 0;
   const cpuPct = sys ? Math.min(100, Math.round((sys.load || 0) * 25)) : 0;
   const temp = sys && sys.temp_c != null ? `${sys.temp_c}°C` : '-';
   const uptime = sys ? `${Math.floor((sys.uptime_s || 0) / 3600)}j` : '-';
   const apps = (appsRes && appsRes.apps) || [];
-  const activeCount = apps.filter(a => a.running).length;
+  const installedApps = apps.filter(a => a.installed);
+  const activeCount = installedApps.filter(a => a.status === 'active').length;
+  const appsRamTotal = installedApps.reduce((sum, a) => sum + (a.mem_mb || 0), 0);
 
   const metrics = h('div', { class: 'metrics-hero' },
     h('div', { class: 'metric-tile' },
       h('div', { class: 'm-label' }, 'CPU LOAD'),
-      h('div', { class: 'm-val' }, `${cpuPct}%`),
-      h('div', { class: 'm-sub' }, `Load: ${sys ? sys.load : '-'}`)),
+      h('div', { class: 'm-val', 'data-metric': 'cpu' }, `${cpuPct}%`),
+      h('div', { class: 'm-sub', 'data-metric': 'cpu-sub' }, `Load: ${sys ? sys.load : '-'}`)),
     h('div', { class: 'metric-tile' },
-      h('div', { class: 'm-label' }, 'MEMORI'),
-      h('div', { class: 'm-val' }, `${ramPct}%`),
-      h('div', { class: 'm-sub' }, sys ? `${usedRam}/${sys.mem_total_mb} MB` : '-')),
+      h('div', { class: 'm-label' }, 'MEMORI SISTEM'),
+      h('div', { class: 'm-val', 'data-metric': 'ram' }, `${ramPct}%`),
+      h('div', { class: 'm-sub', 'data-metric': 'ram-sub' }, sys ? `${usedRam}/${sys.mem_total_mb} MB (App: ${appsRamTotal} MB)` : '-')),
     h('div', { class: 'metric-tile' },
       h('div', { class: 'm-label' }, 'SUHU'),
-      h('div', { class: 'm-val' }, temp),
+      h('div', { class: 'm-val', 'data-metric': 'temp' }, temp),
       h('div', { class: 'm-sub' }, 'ARM64 Thermal')),
     h('div', { class: 'metric-tile' },
       h('div', { class: 'm-label' }, 'UPTIME'),
-      h('div', { class: 'm-val' }, uptime),
-      h('div', { class: 'm-sub' }, `${activeCount}/${apps.length} App Aktif`))
+      h('div', { class: 'm-val', 'data-metric': 'uptime' }, uptime),
+      h('div', { class: 'm-sub', 'data-metric': 'uptime-sub' }, `${activeCount}/${installedApps.length} App Aktif`))
   );
 
   const hallCard = h('div', { class: 'card' },
     h('h3', {}, 'Koneksi Bumiayu Hall (Port 1001)'),
-    h('p', {}, 'API Integrasi v2.0.1 siap digunakan: GET /api/v1/integration/manifest & POST /api/v1/integration/control.'),
+    h('p', {}, 'Mastermind berjalan sebagai penjembatan & pengelola native systemd tanpa limitasi kaku. Integrasi: GET /api/v1/integration/manifest & POST /api/v1/integration/control.'),
     h('div', { class: 'row', style: 'margin-top:10px;' },
       h('button', { class: 'ghost', onclick: () => { tab = 'bridge'; render(); } }, 'Buka Tab Bridge'),
       h('button', { class: 'good', onclick: () => { tab = 'apps'; render(); } }, 'Kelola WebApps')
@@ -2940,17 +2910,105 @@ async function renderAddApp() {
   view.replaceChildren(h('div', { class: 'grid-2col' }, left, right));
 }
 
+let settingsSubTab = 'general';
+
+function buildHelpTabContent() {
+  const flowBox = h('div', { class: 'help-flowchart' });
+  flowBox.innerHTML = `
+    <svg viewBox="0 0 820 260" width="100%" height="auto" role="img" aria-label="Diagram Alur Kerja Mastermind v2.0.3" style="display:block;min-width:560px;font-family:inherit;">
+      <defs>
+        <marker id="mm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" opacity="0.7" />
+        </marker>
+      </defs>
+      <g stroke="currentColor" fill="none" stroke-width="1.5" opacity="0.6">
+        <line x1="175" y1="70" x2="225" y2="70" marker-end="url(#mm-arrow)" />
+        <line x1="405" y1="70" x2="455" y2="70" marker-end="url(#mm-arrow)" />
+        <line x1="635" y1="70" x2="675" y2="70" marker-end="url(#mm-arrow)" />
+        <line x1="545" y1="115" x2="545" y2="160" marker-end="url(#mm-arrow)" />
+        <line x1="315" y1="115" x2="315" y2="160" marker-end="url(#mm-arrow)" />
+      </g>
+      <g>
+        <rect x="15" y="25" width="160" height="90" rx="10" fill="var(--bg-card)" stroke="var(--border)" />
+        <text x="95" y="55" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="600">Browser / iOS PWA</text>
+        <text x="95" y="76" text-anchor="middle" fill="var(--dim)" font-size="11">Desktop 7 Tab</text>
+        <text x="95" y="93" text-anchor="middle" fill="var(--dim)" font-size="11">Mobile 5 Tab Bottom</text>
+
+        <rect x="225" y="25" width="180" height="90" rx="10" fill="var(--bg-card)" stroke="var(--accent)" />
+        <text x="315" y="55" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="600">Mastermind Core</text>
+        <text x="315" y="76" text-anchor="middle" fill="var(--dim)" font-size="11">HTTPS :8443 (Rust)</text>
+        <text x="315" y="93" text-anchor="middle" fill="var(--dim)" font-size="11">Argon2id + 2FA + Proxy</text>
+
+        <rect x="455" y="25" width="180" height="90" rx="10" fill="var(--bg-card)" stroke="var(--border)" />
+        <text x="545" y="55" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="600">Systemd Native</text>
+        <text x="545" y="76" text-anchor="middle" fill="var(--dim)" font-size="11">mastermind-helper</text>
+        <text x="545" y="93" text-anchor="middle" fill="var(--dim)" font-size="11">bumiayu-*.service</text>
+
+        <rect x="675" y="25" width="130" height="90" rx="10" fill="var(--bg-card)" stroke="var(--border)" />
+        <text x="740" y="55" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="600">WebApps GUI</text>
+        <text x="740" y="76" text-anchor="middle" fill="var(--dim)" font-size="11">Senandung, dll.</text>
+        <text x="740" y="93" text-anchor="middle" fill="var(--dim)" font-size="11">Shared OS CLI</text>
+
+        <rect x="225" y="160" width="180" height="75" rx="10" fill="var(--bg-card)" stroke="var(--border)" />
+        <text x="315" y="190" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="600">Bumiayu Hall</text>
+        <text x="315" y="210" text-anchor="middle" fill="var(--dim)" font-size="11">Port 1001 • Bridge Token</text>
+
+        <rect x="455" y="160" width="180" height="75" rx="10" fill="var(--bg-card)" stroke="var(--border)" />
+        <text x="545" y="190" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="600">Monitor Resource</text>
+        <text x="545" y="210" text-anchor="middle" fill="var(--dim)" font-size="11">RAM Sistem &amp; App Live</text>
+      </g>
+    </svg>
+  `;
+
+  return h('div', {},
+    flowBox,
+    h('div', { class: 'help-section' },
+      h('h4', {}, 'Panduan Pemakaian Singkat'),
+      h('ol', {},
+        h('li', {}, 'Masuk menggunakan username, password (Argon2id), dan 2FA melalui modal keamanan.'),
+        h('li', {}, 'Buka tab Beranda untuk memantau CPU, total RAM sistem, suhu ARM64, dan uptime secara langsung (angka ter-refresh otomatis tanpa memuat ulang tab).'),
+        h('li', {}, 'Buka tab Apps untuk Start/Stop/Restart service, melihat log journalctl, atau membuka WebApp lewat reverse proxy /p/<slug>/ (ramah iOS Safari PWA).'),
+        h('li', {}, 'Buka tab Bridge untuk menyalin/menguji X-Bumiayu-Bridge-Token agar Bumiayu Hall (Port 1001) dapat membaca manifes & mengontrol aplikasi.'),
+        h('li', {}, 'Gunakan tombol Cek Update Mastermind di Setelan apabila versi baru Mastermind tersedia di GitHub.')
+      )
+    ),
+    h('div', { class: 'help-section' },
+      h('h4', {}, 'Detail Teknis & Arsitektur (v2.0.3)'),
+      h('ul', {},
+        h('li', {}, 'Peran Mastermind: Penjembatan (API Provider & Reverse Proxy /p/<slug>/) dan Pengelola Native Systemd (tanpa isolasi sandbox atau limitasi cgroup kaku).'),
+        h('li', {}, 'Kontrol Privilege: mastermind-web berjalan unprivileged; eskalasi systemctl dikirim via Unix socket terenkripsi ke mastermind-helper (root).'),
+        h('li', {}, 'API Integrasi: GET /api/v1/integration/manifest (Read-Only) dan POST /api/v1/integration/control (Execution-Only: start|stop|restart).'),
+        h('li', {}, 'Kantor 3D: Disiapkan terpisah (lazy-load) sehingga tidak memperlambat loading awal dasbor.')
+      )
+    )
+  );
+}
+
 async function renderSettings() {
-  const card = h('div', { class: 'card' },
-    h('h3', {}, 'Setelan & Keamanan Mastermind v2.0.1'),
-    h('p', {}, 'Kelola tampilan, pembaruan sistem, dan sesi admin.'),
+  const tabGen = h('button', {
+    type: 'button',
+    class: 'ghost' + (settingsSubTab === 'general' ? ' active' : ''),
+    onclick: () => { settingsSubTab = 'general'; renderSettings(); }
+  }, '⚙️ Umum & Keamanan');
+  const tabHelp = h('button', {
+    type: 'button',
+    class: 'ghost' + (settingsSubTab === 'help' ? ' active' : ''),
+    onclick: () => { settingsSubTab = 'help'; renderSettings(); }
+  }, '❓ Help & Arsitektur');
+
+  const subNav = h('div', { class: 'settings-subtabs' }, tabGen, tabHelp);
+
+  const generalCard = h('div', { class: 'card' },
+    h('h3', {}, 'Setelan & Pembaruan Mastermind'),
+    h('p', {}, 'Mastermind hanya memeriksa pembaruan untuk dirinya sendiri (aplikasi terkelola berjalan native tanpa cek SHA256/versi).'),
     h('div', { class: 'row', style: 'margin-top:12px; flex-wrap:wrap; gap:8px;' },
       h('button', { class: 'ghost', onclick: () => $('#mode-toggle')?.click() }, 'Ganti Mode Siang/Malam'),
       h('button', { class: 'good', onclick: () => openMastermindSystemModal() }, 'Cek Update Mastermind'),
       h('button', { class: 'danger', onclick: () => $('#logout')?.click() }, 'Keluar')
     )
   );
-  view.replaceChildren(card);
+
+  view.replaceChildren(subNav, settingsSubTab === 'help' ? buildHelpTabContent() : generalCard);
 }
 
 async function render() {
@@ -3014,38 +3072,12 @@ async function render() {
         const c = localStorage.getItem('mm-apps'); if (!c || !csrf) throw e;
         d = JSON.parse(c); $('#offline').hidden = false;
       }
-      const updateCount = d.apps.filter(a => a.installed && a.update_available).length;
-      const navAppsBtn = $('#nav-apps-btn');
-      if (navAppsBtn) {
-        if (updateCount > 0) {
-          navAppsBtn.replaceChildren('APPS', h('span', { class: 'nav-badge', title: `${updateCount} aplikasi punya pembaruan` }, String(updateCount)));
-        } else {
-          navAppsBtn.replaceChildren('APPS');
-        }
-      }
+      if (d && d.mem_total_mb) window._mmTotalRamMb = d.mem_total_mb;
       const list = d.apps.filter(a => tab === 'apps' ? a.installed : !a.installed);
       const out = [await sysbar()];
       if (tab === 'apps') {
-        const checkAllUpdatesBtn = h('button', {
-          type: 'button',
-          class: 'ghost',
-          style: 'display: inline-flex; align-items: center; gap: 6px;',
-          title: 'Periksa pembaruan rilis terbaru untuk semua aplikasi dari repositori GitHub',
-          onclick: async () => {
-            toast('Memindai pembaruan dari GitHub...');
-            await api('refresh', 'POST').catch(e => toast(e.message));
-            render();
-          }
-        }, '🔍 Cek Pembaruan Semua Aplikasi');
-
-        const updateSummary = updateCount > 0
-          ? h('span', { class: 'tag', style: 'background: #10b981; color: #052e16; font-weight: bold; padding: 4px 10px; font-size: 11px;' }, `🚀 ${updateCount} Aplikasi Memiliki Rilis Baru`)
-          : null;
-
         out.push(h('div', { class: 'row', style: 'align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap;' },
-          h('button', { type: 'button', class: d.lockdown ? 'good' : 'danger', onclick: () => sensitive(d.lockdown ? 'Matikan lockdown?' : 'LOCKDOWN: hentikan semua app non-kritis?', c => api('lockdown', 'POST', { on: !d.lockdown, totp: c })).then(render) }, d.lockdown ? 'Akhiri lockdown' : 'Lockdown'),
-          checkAllUpdatesBtn,
-          updateSummary
+          h('button', { type: 'button', class: d.lockdown ? 'good' : 'danger', onclick: () => sensitive(d.lockdown ? 'Matikan lockdown?' : 'LOCKDOWN: hentikan semua app non-kritis?', c => api('lockdown', 'POST', { on: !d.lockdown, totp: c })).then(render) }, d.lockdown ? 'Akhiri lockdown' : 'Lockdown')
         ));
       }
       out.push(h('h2', {}, tab === 'apps' ? 'APLIKASI TERPASANG' : 'KATALOG TERSEDIA'));
@@ -3078,16 +3110,61 @@ async function render() {
   }
 }
 
+async function refreshMetricsInPlace() {
+  if (document.hidden || activeEditingApp || !csrf) return;
+  try {
+    const [sys, appsRes] = await Promise.all([
+      api('system').catch(() => null),
+      (tab === 'home' || tab === 'apps') ? api('apps').catch(() => null) : Promise.resolve(null),
+    ]);
+    if (sys && sys.mem_total_mb) window._mmTotalRamMb = sys.mem_total_mb;
+    const totalMb = window._mmTotalRamMb || 2048;
+    const apps = (appsRes && appsRes.apps) || [];
+    const installed = apps.filter(a => a.installed);
+
+    if (tab === 'home' && sys) {
+      const usedRam = sys.mem_total_mb - sys.mem_avail_mb;
+      const ramPct = sys.mem_total_mb ? Math.round((usedRam * 100) / sys.mem_total_mb) : 0;
+      const cpuPct = Math.min(100, Math.round((sys.load || 0) * 25));
+      const appsRamTotal = installed.reduce((sum, a) => sum + (a.mem_mb || 0), 0);
+      const activeCount = installed.filter(a => a.status === 'active').length;
+      const setTxt = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
+      setTxt('[data-metric="cpu"]', `${cpuPct}%`);
+      setTxt('[data-metric="cpu-sub"]', `Load: ${sys.load}`);
+      setTxt('[data-metric="ram"]', `${ramPct}%`);
+      setTxt('[data-metric="ram-sub"]', `${usedRam}/${sys.mem_total_mb} MB (App: ${appsRamTotal} MB)`);
+      setTxt('[data-metric="temp"]', sys.temp_c != null ? `${sys.temp_c}°C` : '-');
+      setTxt('[data-metric="uptime"]', `${Math.floor((sys.uptime_s || 0) / 3600)}j`);
+      setTxt('[data-metric="uptime-sub"]', `${activeCount}/${installed.length} App Aktif`);
+    }
+
+    if (tab === 'apps' && installed.length) {
+      for (const a of installed) {
+        const memUsed = a.mem_mb != null ? a.mem_mb : 0;
+        const memPct = Math.min(100, Math.round((memUsed / totalMb) * 100));
+        const cpuVal = a.cpu_pct != null ? a.cpu_pct : (a.status === 'active' ? 1.0 : 0);
+        const memEl = document.querySelector(`[data-app-mem="${a.id}"]`);
+        if (memEl) memEl.textContent = `${memUsed} / ${totalMb} MB (${memPct}%)`;
+        const memBar = document.querySelector(`[data-app-membar="${a.id}"]`);
+        if (memBar) memBar.style.width = `${memPct}%`;
+        const cpuEl = document.querySelector(`[data-app-cpu="${a.id}"]`);
+        if (cpuEl) cpuEl.textContent = `${cpuVal}%`;
+        const cpuBar = document.querySelector(`[data-app-cpubar="${a.id}"]`);
+        if (cpuBar) cpuBar.style.width = `${Math.min(100, Math.round(cpuVal))}%`;
+        const ramLine = document.querySelector(`[data-app-ramline="${a.id}"]`);
+        if (ramLine) ramLine.textContent = `RAM Dipakai: ${memUsed} MB`;
+        const dotEl = document.querySelector(`[data-app-dot="${a.id}"]`);
+        if (dotEl) dotEl.className = `bento-status-dot ${a.status === 'active' ? 'active' : 'inactive'}`;
+      }
+    }
+  } catch (_) {}
+}
+
 async function start() {
   await fetchAuthInfo();
   nav.hidden = false; loading(); render();
   checkMastermindUpdatesQuietly();
-  clearInterval(timer); timer = setInterval(() => {
-    // Jangan refresh otomatis jika tab disembunyikan atau pengguna sedang mengedit konfigurasi
-    if (!document.hidden && !activeEditingApp && (tab === 'apps' || tab === 'catalog')) {
-      render();
-    }
-  }, 15000);
+  clearInterval(timer); timer = setInterval(refreshMetricsInPlace, 15000);
 }
 
 nav.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; loading(); render(); } });

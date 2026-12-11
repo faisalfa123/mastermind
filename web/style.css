@@ -595,6 +595,64 @@ dialog input{margin-top:10px}
 /* ==========================================================================
    3D FLIP CARD & CONFIG EDITOR
    ========================================================================== */
+/* Uniform App Cards & Help/Flowchart Sub-tabs */
+.bento-grid {
+  align-items: stretch;
+}
+.flip-card-viewport,
+.flip-card-inner,
+.flip-card-front {
+  height: 100%;
+}
+.bento-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.bento-action-bar {
+  margin-top: auto;
+}
+.settings-subtabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.settings-subtabs button.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.help-flowchart {
+  width: 100%;
+  overflow-x: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.help-section {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.help-section h4 {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 14px;
+}
+.help-section ul, .help-section ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .flip-card-viewport {
   perspective: 1200px;
   width: 100%;

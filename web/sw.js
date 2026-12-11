@@ -1,5 +1,5 @@
 // Service worker: cache the app shell only. API responses are never cached here.
-const V = 'mm-v7';
+const V = 'mm-v9';
 const SHELL = [
   '/',
   '/style.css',

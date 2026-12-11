@@ -9,6 +9,14 @@ Semua perubahan penting pada **Mastermind** dicatat di file ini.
 
 ---
 
+## [2.0.3] - 2026-12-11
+### Changed & Fixed
+- **Loading Beranda Instan (`src/web.rs`)**: `GET /api/apps` tidak lagi memanggil GitHub API secara sinkron saat `force == false`, menghilangkan jeda loading 1 menit saat masuk ke Beranda.
+- **Penghapusan Total SHA256, Sandbox, & Limitasi (`src/helper.rs`, `src/web.rs`, `web/app.js`)**: Menghapus badge `SHA256 VERIFIED`, tulisan `Sandbox`, verifikasi `checksums.txt`, serta cek pembaruan versi per aplikasi (hanya Mastermind sendiri yang memiliki cek update).
+- **Monitoring RAM Aktual & Kartu Seragam (`web/app.js`, `web/style.css`)**: Menampilkan pemakaian RAM aplikasi dibanding total RAM sistem dan menyamakan tinggi seluruh kartu aplikasi (`align-items: stretch` + flex layout).
+- **In-Place Auto-Refresh (`web/app.js`)**: Auto-refresh setiap 15 detik hanya memperbarui angka/status di DOM (`refreshMetricsInPlace()`) tanpa memuat ulang satu tab.
+- **Tab Help & Flowchart Arsitektur (`web/app.js`, `web/style.css`)**: Menambahkan sub-tab **Help & Arsitektur** di Setelan lengkap dengan diagram flowchart SVG, panduan pemakaian, dan detail teknis.
+
 ## [0.3.0-beta] - 2026-11-26
 ### Added
 - **Bumiayu Hall Integration API (`src/web.rs`, `src/store.rs`)**:

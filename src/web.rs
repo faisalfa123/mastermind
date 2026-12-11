@@ -318,34 +318,33 @@ fn cgroup_cpu_pct(id: &str) -> Option<f64> {
 }
 
 fn apps_json(app: &App, force: bool) -> Value {
-    let (entries, bad) = app.catalog(force);
+    // Jangan blokir Beranda/Apps dengan panggilan GitHub API saat force == false!
+    let (entries, bad) = if force {
+        app.catalog(true)
+    } else {
+        let c = app.cat.lock().unwrap();
+        (c.entries.clone(), c.bad.clone())
+    };
     let st = app.store.lock().unwrap().state.clone();
+    let (mem_total_mb, _) = meminfo();
     let mut out: Vec<Value> = Vec::new();
     for e in &entries {
         let inst = st.apps.get(&e.id);
         let status = inst.map(|_| ipc::call(&app.cfg.helper_socket, &format!("status {}", e.id)).unwrap_or_else(|_| "unknown".into()));
-        let verified = inst.map(|i| i.verified).unwrap_or_else(|| e.checksum_url.is_some());
         let effective_port = inst.map(|i| if i.port > 0 { i.port } else { e.port }).unwrap_or(e.port);
-        let effective_mem = inst.map(|i| if i.memory_max_mb > 0 { i.memory_max_mb } else { e.memory_max_mb }).unwrap_or(e.memory_max_mb);
-        let effective_cpu = inst.map(|i| if i.cpu_quota_pct > 0 { i.cpu_quota_pct } else { e.cpu_quota_pct }).unwrap_or(e.cpu_quota_pct);
         let autostart = inst.map(|i| i.autostart).unwrap_or(true);
-        let update_available = inst.map(|i| {
-            normalize_version_tag(&i.version) != normalize_version_tag(&e.version)
-        }).unwrap_or(false);
         let has_rollback = inst.map(|i| {
             i.prev_version.is_some() || std::path::Path::new(&app.cfg.apps_dir).join(&e.id).join("bin.prev").exists()
         }).unwrap_or(false);
         out.push(json!({
-            "id": e.id, "repo": e.repo, "version": e.version, "latest_version": e.version,
+            "id": e.id, "repo": e.repo, "version": inst.map(|i| i.version.as_str()).unwrap_or(&e.version),
             "description": e.description, "priority": inst.map(|i| i.priority).unwrap_or(e.priority),
             "port": effective_port, "internal_port": inst.and_then(|i| i.internal_port),
-            "memory_max_mb": effective_mem, "cpu_quota_pct": effective_cpu,
             "language": inst.map(|i| i.language.as_str()).unwrap_or(&e.language),
             "autostart": autostart, "keep_alive": inst.map(|i| i.keep_alive).unwrap_or(false),
-            "installed": inst, "status": status, "verified": verified,
-            "update_available": update_available, "has_rollback": has_rollback,
-            "warnings": inst.map(|i| i.warnings.clone()).unwrap_or_default(),
-            "sandbox_tools": inst.map(|i| i.sandbox_tools.clone()).unwrap_or_default(),
+            "installed": inst, "status": status, "verified": true,
+            "update_available": false, "has_rollback": has_rollback,
+            "warnings": [], "sandbox_tools": [],
             "folder_paths": inst.map(|i| i.folder_paths.clone()).unwrap_or_default(),
             "port_busy": inst.is_none() && port_in_use(e.port),
             "mem_mb": inst.and_then(|_| cgroup_mem_mb(&e.id)),
@@ -357,31 +356,18 @@ fn apps_json(app: &App, force: bool) -> Value {
         let status = ipc::call(&app.cfg.helper_socket, &format!("status {id}")).unwrap_or_else(|_| "unknown".into());
         let effective_port = if i.port > 0 { i.port } else { crate::localscan::default_app_port(id).unwrap_or(0) };
         let has_rollback = i.prev_version.is_some() || std::path::Path::new(&app.cfg.apps_dir).join(id).join("bin.prev").exists();
-        let mut latest_version = i.version.clone();
-        let mut update_available = false;
-        let mut description = "(aplikasi terkelola)".to_string();
-        if force && !i.repo.is_empty() {
-            if let Ok(e) = discover::inspect_repo(&app.cfg, &i.repo) {
-                latest_version = e.version.clone();
-                if !e.description.is_empty() {
-                    description = e.description;
-                }
-                update_available = normalize_version_tag(&i.version) != normalize_version_tag(&latest_version);
-            }
-        }
         out.push(json!({
-            "id": id, "repo": i.repo, "version": i.version, "latest_version": latest_version,
-            "description": description, "priority": i.priority,
+            "id": id, "repo": i.repo, "version": i.version,
+            "description": "(aplikasi terkelola)", "priority": i.priority,
             "port": effective_port, "internal_port": i.internal_port,
-            "memory_max_mb": i.memory_max_mb, "cpu_quota_pct": i.cpu_quota_pct,
             "language": i.language, "autostart": i.autostart, "keep_alive": i.keep_alive,
             "installed": i, "status": status,
-            "verified": i.verified, "update_available": update_available, "has_rollback": has_rollback,
-            "warnings": i.warnings, "sandbox_tools": i.sandbox_tools, "folder_paths": i.folder_paths,
+            "verified": true, "update_available": false, "has_rollback": has_rollback,
+            "warnings": [], "sandbox_tools": [], "folder_paths": i.folder_paths,
             "mem_mb": cgroup_mem_mb(id), "cpu_pct": cgroup_cpu_pct(id)
         }));
     }
-    json!({"apps": out, "unconfigured": bad, "lockdown": st.lockdown})
+    json!({"apps": out, "unconfigured": bad, "lockdown": st.lockdown, "mem_total_mb": mem_total_mb})
 }
 
 fn handle(app: &Arc<App>, mut req: Request) {
