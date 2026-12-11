@@ -459,54 +459,76 @@ th{color:var(--highlight);background:var(--bg-card)}
 
 #toast{
   position:fixed;
-  top:24px;
+  bottom:24px;
   right:24px;
   left:auto;
-  bottom:auto;
+  top:auto;
   transform:none;
-  background:var(--bg-card, #1c2430);
-  color:var(--ink, #f0f4f8);
-  border:1px solid var(--accent, #6366f1);
-  border-left:4px solid var(--accent, #6366f1);
-  padding:12px 16px;
+  background:var(--bg-card);
+  color:var(--ink);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:12px 14px;
   display:none;
-  max-width:min(440px, calc(100vw - 32px));
+  min-width:220px;
+  max-width:min(380px, calc(100vw - 32px));
   z-index:9999999;
   font-family:inherit;
   font-size:13px;
   line-height:1.45;
   font-weight:500;
-  box-shadow:0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
-  border-radius:8px;
+  box-shadow:0 10px 28px var(--shadow);
+  backdrop-filter:blur(10px);
   pointer-events:auto;
   word-break:break-word;
 }
 #toast.show{
   display:flex;
-  align-items:flex-start;
+  align-items:center;
   gap:10px;
-  animation:toast-pop-right .22s cubic-bezier(0.16, 1, 0.3, 1);
+  animation:toast-pop-up .22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 #toast.toast-error{
-  border-color:#ef4444;
-  border-left:4px solid #ef4444;
-  background:#201416;
-  color:#fecaca;
+  border-color:var(--danger);
+  background:var(--bg-card);
+  color:var(--danger);
 }
 #toast.toast-success{
-  border-color:#10b981;
-  border-left:4px solid #10b981;
-  background:#0f241a;
-  color:#d1fae5;
+  border-color:var(--good);
+  background:var(--bg-card);
+  color:var(--ink);
 }
 #toast.toast-info{
-  border-color:#3b82f6;
-  border-left:4px solid #3b82f6;
-  background:#131c2e;
-  color:#dbeafe;
+  border-color:var(--accent);
+  background:var(--bg-card);
+  color:var(--ink);
 }
-@keyframes toast-pop-right{
-  from{opacity:0;transform:translateY(-10px) scale(0.97);}
+#toast .toast-close{
+  background:transparent !important;
+  border:none !important;
+  box-shadow:none !important;
+  color:var(--dim) !important;
+  padding:4px 6px !important;
+  min-width:auto !important;
+  border-radius:6px !important;
+  font-size:13px !important;
+  line-height:1 !important;
+  cursor:pointer;
+}
+#toast .toast-close:hover{
+  background:var(--panel) !important;
+  color:var(--ink) !important;
+}
+@media (max-width: 767px){
+  #toast{
+    bottom:82px;
+    left:16px;
+    right:16px;
+    max-width:none;
+  }
+}
+@keyframes toast-pop-up{
+  from{opacity:0;transform:translateY(10px) scale(0.97);}
   to{opacity:1;transform:translateY(0) scale(1);}
 }
 
