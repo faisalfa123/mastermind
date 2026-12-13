@@ -9,6 +9,14 @@ Semua perubahan penting pada **Mastermind** dicatat di file ini.
 
 ---
 
+## [2.0.5] - 2026-12-13
+### Fixed
+- **Reverse Proxy Subpath Seamless (`src/api/integration.rs`, `src/web.rs`)**:
+  - Memindahkan handler `/p/<slug>/` & `/p/app-<PORT>/` ke atas static router sehingga `GET /p/...` tidak lagi mengembalikan 404/HTML Mastermind.
+  - Menyisipkan JS-Shim ringan pada response `text/html` (dengan `Accept-Encoding: identity` & hitung ulang `Content-Length`) untuk menulis ulang URL root-relative pada `fetch`, `XMLHttpRequest`, dan `WebSocket`.
+  - Menambahkan **Referer-Based Fallback Routing** aman-SSRF (hanya untuk port aplikasi terdaftar di Mastermind) untuk aset statis, `<audio>`, `<img>`, CSS/JS.
+  - Mendukung streaming audio/video & HTTP `Range` (`206 Partial Content`) tanpa buffering penuh di RAM (`MemoryMax=48M`), serta tunneling **WebSocket Upgrade**.
+
 ## [2.0.3] - 2026-12-11
 ### Changed & Fixed
 - **Loading Beranda Instan (`src/web.rs`)**: `GET /api/apps` tidak lagi memanggil GitHub API secara sinkron saat `force == false`, menghilangkan jeda loading 1 menit saat masuk ke Beranda.

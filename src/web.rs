@@ -370,10 +370,69 @@ fn apps_json(app: &App, force: bool) -> Value {
     json!({"apps": out, "unconfigured": bad, "lockdown": st.lockdown, "mem_total_mb": mem_total_mb})
 }
 
+fn is_mastermind_internal_route(url: &str) -> bool {
+    matches!(
+        url,
+        "/" | "/index.html" | "/style.css" | "/app.js" | "/scene.js"
+            | "/workerFactory.js" | "/officeWorld.js" | "/three.min.js"
+            | "/OrbitControls.js" | "/sw.js" | "/manifest.webmanifest"
+            | "/pixel.ttf" | "/icon-192.png" | "/icon-512.png"
+            | "/icon-maskable-512.png" | "/favicon.png"
+            | "/api/auth-info" | "/api/me" | "/api/login" | "/api/logout"
+            | "/api/apps" | "/api/refresh" | "/api/system" | "/api/blacklist"
+            | "/api/verify-2fa" | "/api/sites" | "/api/search" | "/api/audit"
+            | "/api/lockdown" | "/api/v1/apps" | "/api/v1/apps/control"
+    ) || url.starts_with("/workers/")
+        || url.starts_with("/api/apps/")
+        || url.starts_with("/api/sites/")
+        || url.starts_with("/api/self-update/")
+        || url.starts_with("/api/v1/integration/")
+}
+
 fn handle(app: &Arc<App>, mut req: Request) {
     let method = req.method().clone();
-    let url = req.url().split('?').next().unwrap_or("/").to_string();
+    let raw_url = req.url().to_string();
+    let url = raw_url.split('?').next().unwrap_or("/").to_string();
     let ip = req.remote_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+
+    // 1. Centralized Reverse Proxy (/p/<slug>/... atau /p/app-<PORT>/...) — sebelum static assets
+    if let Some(rest) = raw_url.strip_prefix("/p/") {
+        let mut parts = rest.splitn(2, '/');
+        let seg_raw = parts.next().unwrap_or("");
+        let seg = seg_raw.split('?').next().unwrap_or("");
+        let tail = parts.next().unwrap_or("");
+        let target_path = if let Some(q_idx) = seg_raw.find('?') {
+            if tail.is_empty() { format!("/{}", &seg_raw[q_idx..]) } else { format!("/{tail}") }
+        } else {
+            format!("/{tail}")
+        };
+        let resolved = {
+            let s = app.store.lock().unwrap();
+            crate::api::integration::resolve_proxy_target(seg, &s.state.apps)
+        };
+        if let Some((port, prefix)) = resolved {
+            crate::api::integration::serve_proxy(req, port, &target_path, &prefix);
+        } else {
+            let _ = req.respond(err(404, "app not found"));
+        }
+        return;
+    }
+
+    // 2. Referer-Based Fallback Routing (untuk root-relative fetch/audio/img/CSS/JS dari app ter-proxy)
+    if !is_mastermind_internal_route(&url) {
+        if let Some(ref_hdr) = header_of(&req, "Referer") {
+            if let Some(seg) = crate::api::integration::extract_referer_segment(&ref_hdr) {
+                let resolved = {
+                    let s = app.store.lock().unwrap();
+                    crate::api::integration::resolve_proxy_target(&seg, &s.state.apps)
+                };
+                if let Some((port, prefix)) = resolved {
+                    crate::api::integration::serve_proxy(req, port, &raw_url, &prefix);
+                    return;
+                }
+            }
+        }
+    }
 
     // Static PWA assets (public: they contain no secrets)
     if method == Method::Get && !url.starts_with("/api/") {
@@ -507,20 +566,6 @@ fn handle(app: &Arc<App>, mut req: Request) {
             let action = b["action"].as_str().unwrap_or("").trim();
             return crate::api::integration::handle_control(slug, action);
         }
-        if let Some(rest) = url.strip_prefix("/p/") {
-            let mut parts = rest.splitn(2, '/');
-            let slug = parts.next().unwrap_or("");
-            let subpath = parts.next().unwrap_or("");
-            let port = {
-                let s = app.store.lock().unwrap();
-                s.state.apps.get(slug).map(|a| a.port).unwrap_or(0)
-            };
-            if port > 0 {
-                return crate::api::integration::handle_proxy(&req, port, subpath);
-            }
-            return err(404, "app not found");
-        }
-
         // ---- Bumiayu Hall Integration API (X-Bumiayu-Hall-Token, Read-Only / Execution-Only) ----
         if url == "/api/v1/apps" && method == Method::Get {
             let token_hdr = header_of(&req, "X-Bumiayu-Hall-Token").unwrap_or_default();
