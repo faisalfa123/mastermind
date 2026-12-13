@@ -391,6 +391,7 @@ mod tests {
             cpu_quota_pct: 50,
             autostart: true,
             verified: true,
+            envs: vec![],
             extra_args: vec![],
             is_external: false,
             prev_version: None,
